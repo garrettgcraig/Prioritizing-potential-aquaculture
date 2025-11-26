@@ -1,0 +1,654 @@
+---
+title: "Prioritizing Potential Marine Aquaculture Sites on the US West Coast"
+author: "Garrett Craig"
+date: "`r Sys.Date()`"
+format:
+  pdf:
+    toc: true
+    toc-location: left
+    toc-depth: 3
+    number_sections: true
+    code-fold: true
+    code-tools: true
+    code-summary: "Show Code"
+    embed-resources: true
+    theme: darkly
+execute:
+  eval: true
+  message: false
+  warning: false
+  cache: false
+editor: 
+  markdown: 
+    wrap: sentence 
+---
+
+# Repository Overview
+
+![Repository README Screenshot - Replace this text with your actual screenshot](README_screenshot.png)
+
+# Introduction
+
+This analysis identifies optimal locations for marine aquaculture development within the US West Coast Exclusive Economic Zones (EEZs). We evaluate habitat suitability for two species based on sea surface temperature (SST) and depth requirements:
+
+1. **Oysters** (*Crassostrea gigas*) - A well-established aquaculture species
+2. **California Mussel** (*Mytilus californianus*) - A native Pacific coast species with high commercial and ecological value
+
+Marine aquaculture represents a sustainable approach to meeting growing seafood demand while reducing pressure on wild fish stocks [@doe2020]. Identifying suitable sites requires careful consideration of environmental parameters that affect species growth and survival.
+
+# Data Sources
+
+This analysis utilizes the following datasets:
+
+- **Sea Surface Temperature**: Average annual SST data (2008-2012) from NOAA's 5km Daily Global Satellite Sea Surface Temperature Anomaly v3.1
+- **Bathymetry**: General Bathymetric Chart of the Oceans (GEBCO) 2022 Grid
+- **Exclusive Economic Zones**: Marine boundaries from MarineRegions.org
+- **Species Requirements**: Temperature and depth tolerances from SeaLifeBase [@froese2023]
+
+# Methods
+
+## Setup and Data Loading
+
+```{r setup, message=FALSE, warning=FALSE}
+# Load required libraries
+library(terra)      # Raster data processing
+library(sf)         # Vector data handling
+library(tidyverse)  # Data manipulation and visualization
+library(here)       # File path management
+library(viridis)    # Accessible color palettes
+library(ggspatial)  # Map elements (scale bars, north arrows)
+library(maps)       # US state boundaries
+
+# Set working directory to data folder
+data_dir <- here("data")
+```
+
+## Sea Surface Temperature Processing
+
+```{r}
+#| label: load-sst
+#| cache: false
+# Load all SST raster files (2008-2012)
+# These files contain average annual SST data in Kelvin
+
+# Get list of SST files
+sst_files <- list.files(
+  path = data_dir,
+  pattern = "average_annual_sst.*\\.tif$",
+  full.names = TRUE
+)
+
+# Verify files exist
+if (length(sst_files) == 0) {
+  stop("Error: No SST raster files found. Please check data directory path.")
+}
+
+# Stack all SST rasters
+sst_stack <- rast(sst_files)
+
+# Check dimensions and CRS
+cat("SST Stack Information:\n")
+cat("  Layers:", nlyr(sst_stack), "\n")
+cat("  CRS:", crs(sst_stack, proj = TRUE), "\n")
+cat("  Extent:", as.vector(ext(sst_stack)), "\n")
+```
+
+```{r}
+#| label: process-sst
+#| cache: false
+# Calculate mean SST across all years (2008-2012)
+sst_mean <- mean(sst_stack, na.rm = TRUE)
+
+# Convert from Kelvin to Celsius
+# Formula: °C = K - 273.15
+sst_celsius <- sst_mean - 273.15
+
+# Project to Albers Equal Area Conic for accurate area calculations
+# This CRS is optimized for the continental US and uses meters
+albers_crs <- "EPSG:5070"  # NAD83 / Conus Albers
+
+cat("Projecting SST to Albers Equal Area (meters)...\n")
+sst_celsius <- project(sst_celsius, albers_crs, method = "bilinear")
+
+# Verify temperature range is reasonable
+temp_range <- minmax(sst_celsius)
+if (temp_range[1] < -5 || temp_range[2] > 40) {
+  warning("SST values outside expected range for West Coast waters. Please verify units.")
+}
+
+cat("Mean SST Range (°C):", round(temp_range[1], 2), "to", round(temp_range[2], 2), "\n")
+cat("New CRS:", crs(sst_celsius, proj = TRUE), "\n")
+```
+
+## Bathymetry Processing
+
+```{r}
+#| label: load-depth
+#| cache: false
+# Load bathymetry raster
+depth_path <- file.path(data_dir, "depth.tif")
+
+if (!file.exists(depth_path)) {
+  stop("Error: Depth raster file not found at specified path.")
+}
+
+depth <- rast(depth_path)
+
+# Check initial depth properties
+cat("Original Depth Raster:\n")
+cat("  CRS:", crs(depth, proj = TRUE), "\n")
+cat("  Resolution:", res(depth), "\n")
+cat("  Extent:", as.vector(ext(depth)), "\n")
+```
+
+```{r}
+#| label: align-rasters
+#| cache: false
+# Crop and resample depth to match SST resolution and extent
+# This ensures both rasters align for subsequent analysis
+
+# First, check if CRS matches
+if (!same.crs(sst_celsius, depth)) {
+  cat("Reprojecting depth raster to match SST CRS...\n")
+  depth <- project(depth, crs(sst_celsius))
+}
+
+# Crop to SST extent
+depth_cropped <- crop(depth, ext(sst_celsius))
+
+# Resample to match SST resolution
+depth_resampled <- resample(depth_cropped, sst_celsius, method = "bilinear")
+
+# Verify alignment
+cat("\nRaster Alignment Check:\n")
+cat("  Same CRS:", same.crs(sst_celsius, depth_resampled), "\n")
+cat("  Same Extent:", all(ext(sst_celsius) == ext(depth_resampled)), "\n")
+cat("  Same Resolution:", all(res(sst_celsius) == res(depth_resampled)), "\n")
+```
+
+## Exclusive Economic Zones
+
+```{r}
+#| label: load-eez
+#| cache: true
+# Load West Coast EEZ boundaries
+eez_path <- file.path(data_dir, "wc_regions_clean.shp")
+
+if (!file.exists(eez_path)) {
+  stop("Error: EEZ shapefile not found. Please check data directory.")
+}
+
+eez <- st_read(eez_path, quiet = TRUE)
+
+# Transform to match raster CRS
+eez <- st_transform(eez, crs(sst_celsius))
+
+# Display EEZ regions
+cat("EEZ Regions included:\n")
+print(unique(eez$rgn))
+```
+
+```{r}
+#| label: load-states
+#| cache: true
+# Load US state boundaries for geographic context
+# Using maps package for state boundaries (simpler, no extra dependencies)
+library(maps)
+
+# Get US state boundaries
+us_states <- st_as_sf(maps::map("state", plot = FALSE, fill = TRUE))
+
+# Filter to Western US states for broader context
+# Include West Coast plus adjacent inland states
+western_states <- us_states %>%
+  filter(ID %in% c("california", "oregon", "washington",
+                   "nevada", "idaho", "arizona", "utah", "montana", "wyoming"))
+
+# Transform to match raster CRS
+western_states <- st_transform(western_states, crs(sst_celsius))
+
+# Fix invalid geometries and calculate centroids for state labels
+# Turn off s2 to avoid spherical geometry issues
+sf_use_s2(FALSE)
+
+state_labels <- western_states %>%
+  mutate(
+    # Use st_point_on_surface as a more robust alternative to st_centroid
+    centroid = st_point_on_surface(st_geometry(.)),
+    lon = st_coordinates(centroid)[,1],
+    lat = st_coordinates(centroid)[,2],
+    label = toupper(ID)
+  ) %>%
+  st_drop_geometry()
+
+# Turn s2 back on
+sf_use_s2(TRUE)
+```
+
+# Suitability Analysis Function
+
+```{r}
+#| label: suitability-function
+#| cache: true
+#' Identify Suitable Aquaculture Locations
+#'
+#' This function determines suitable locations for marine aquaculture based on
+#' species-specific temperature and depth requirements.
+#'
+#' @param sst SpatRaster of sea surface temperature (°C)
+#' @param depth SpatRaster of ocean depth (meters, negative values)
+#' @param temp_min Minimum suitable temperature (°C)
+#' @param temp_max Maximum suitable temperature (°C)
+#' @param depth_min Minimum suitable depth (meters, as positive value)
+#' @param depth_max Maximum suitable depth (meters, as positive value)
+#' @param species_name Character string of species name for output
+#' @param eez_boundaries sf object containing EEZ polygons
+#'
+#' @return List containing:
+#'   - suitability: Binary raster (1 = suitable, 0 = unsuitable)
+#'   - area_by_eez: Data frame of suitable area (km²) by EEZ region
+#'   - total_area: Total suitable area (km²)
+#'
+#' @examples
+#' oyster_results <- find_suitable_locations(
+#'   sst = sst_celsius,
+#'   depth = depth_resampled,
+#'   temp_min = 11,
+#'   temp_max = 30,
+#'   depth_min = 0,
+#'   depth_max = 70,
+#'   species_name = "Oyster",
+#'   eez_boundaries = eez
+#' )
+
+find_suitable_locations <- function(sst, depth, temp_min, temp_max,
+                                   depth_min, depth_max, species_name,
+                                   eez_boundaries) {
+
+  # Input validation
+  if (!inherits(sst, "SpatRaster") || !inherits(depth, "SpatRaster")) {
+    stop("Error: sst and depth must be SpatRaster objects")
+  }
+
+  if (temp_min >= temp_max) {
+    stop("Error: temp_min must be less than temp_max")
+  }
+
+  if (depth_min >= depth_max) {
+    stop("Error: depth_min must be less than depth_max")
+  }
+
+  if (!same.crs(sst, depth)) {
+    stop("Error: SST and depth rasters must have the same CRS")
+  }
+
+  # Convert depth range to negative values (depth is negative in raster)
+  depth_min_neg <- -depth_max
+  depth_max_neg <- -depth_min
+
+  cat("\nAnalyzing suitability for", species_name, "\n")
+  cat("  Temperature range:", temp_min, "-", temp_max, "°C\n")
+  cat("  Depth range:", depth_min, "-", depth_max, "meters\n")
+
+  # Reclassify temperature: 1 if suitable, 0 if not
+  temp_suitable <- app(sst, function(x) {
+    ifelse(x >= temp_min & x <= temp_max, 1, 0)
+  })
+
+  # Reclassify depth: 1 if suitable, 0 if not
+  depth_suitable <- app(depth, function(x) {
+    ifelse(x >= depth_min_neg & x <= depth_max_neg, 1, 0)
+  })
+
+  # Combine criteria: location must meet BOTH temperature AND depth requirements
+  # Using multiplication: 1 * 1 = 1 (suitable), anything else = 0 (unsuitable)
+  suitability <- temp_suitable * depth_suitable
+
+  # Clip suitability to EEZ boundaries only
+  # First, rasterize EEZ boundaries to create a mask
+  eez_mask <- rasterize(eez_boundaries, suitability, field = "rgn")
+
+  # Mask suitability to only areas within EEZ (removes areas outside EEZ)
+  suitability <- mask(suitability, eez_mask)
+
+  # Calculate suitable area by EEZ region
+  # Create raster with EEZ regions only where suitability = 1
+  suitable_cells <- ifel(suitability == 1, eez_mask, NA)
+
+  # Calculate area per cell in km²
+  # Since we're in a projected CRS (meters), we can use simple calculation
+  cell_area_km2 <- prod(res(suitability)) / 1e6  # m² to km²
+
+  # Extract region values and count cells
+  region_counts <- freq(suitable_cells)
+
+  if (nrow(region_counts) == 0) {
+    warning(paste("No suitable locations found for", species_name))
+    area_by_eez <- data.frame(
+      species = species_name,
+      region = character(0),
+      suitable_area_km2 = numeric(0)
+    )
+    total_area <- 0
+  } else {
+    # Calculate area by multiplying cell count by cell area
+    area_by_eez <- region_counts %>%
+      mutate(
+        species = species_name,
+        suitable_area_km2 = count * cell_area_km2
+      ) %>%
+      select(species, region = value, suitable_area_km2) %>%
+      arrange(desc(suitable_area_km2))
+
+    total_area <- sum(area_by_eez$suitable_area_km2)
+  }
+
+  cat("  Total suitable area:", round(total_area, 2), "km²\n")
+
+  # Return results
+  return(list(
+    suitability = suitability,
+    area_by_eez = area_by_eez,
+    total_area = total_area
+  ))
+}
+```
+
+# Results
+
+## Oyster Suitability Analysis
+
+```{r}
+#| label: oyster-analysis
+#| cache: false
+# Analyze suitable locations for oysters
+# Temperature: 11-30°C
+# Depth: 0-70 meters
+
+oyster_results <- find_suitable_locations(
+  sst = sst_celsius,
+  depth = depth_resampled,
+  temp_min = 11,
+  temp_max = 30,
+  depth_min = 0,
+  depth_max = 70,
+  species_name = "Oyster (Crassostrea gigas)",
+  eez_boundaries = eez
+)
+
+# Display results table
+knitr::kable(
+  oyster_results$area_by_eez %>% select(-species),
+  caption = "Suitable area for oyster aquaculture by EEZ region",
+  col.names = c("EEZ Region", "Suitable Area (km²)"),
+  digits = 2,
+  label = "tbl-oyster-area"
+)
+```
+
+### Oyster Suitability Map
+
+```{r}
+#| label: fig-oyster-map
+#| fig-width: 8
+#| fig-height: 10
+#| fig-cap: "Suitable locations for oyster aquaculture along the US West Coast"
+#| cache: true
+# Convert suitability raster to data frame for plotting
+oyster_df <- as.data.frame(oyster_results$suitability, xy = TRUE)
+colnames(oyster_df)[3] <- "suitable"
+
+# Filter to only suitable locations
+oyster_suitable <- oyster_df %>% filter(suitable == 1)
+
+# Get bounding box from the actual suitable areas to focus on ocean only
+# Calculate extent from suitable oyster locations
+if (nrow(oyster_suitable) > 0) {
+  bbox <- c(
+    xmin = min(oyster_suitable$x) - 385000, # 150km buffer on west for labels
+    xmax = max(oyster_suitable$x) + 50000, # 100km buffer on east
+    ymin = min(oyster_suitable$y) - 90000,
+    ymax = max(oyster_suitable$y) + 50000
+  )
+} else {
+  # Fallback to EEZ extent if no suitable areas
+  eez_bbox <- st_bbox(eez)
+  bbox <- as.vector(eez_bbox)
+}
+
+# Calculate EEZ label positions
+eez_labels <- eez %>%
+  mutate(
+    centroid = st_centroid(st_geometry(.)),
+    lon = st_coordinates(centroid)[,1],
+    lat = st_coordinates(centroid)[,2],
+    label = paste0(rgn, " (", rgn_id, ")")  # Add region number in parentheses
+  ) %>%
+  st_drop_geometry()
+
+# Create map
+ggplot() +
+  # Suitable locations (using aes for legend)
+  geom_raster(data = oyster_suitable, aes(x = x, y = y, fill = "Suitable Area")) +
+  scale_fill_manual(values = c("Suitable Area" = "#2C7FB8"),
+                    name = "Oyster Suitability",
+                    labels = c("Suitable")) +
+  # State boundaries
+  geom_sf(data = western_states, fill = "gray90", color = "black", linewidth = 0.7, alpha = 0.3) +
+  # EEZ boundaries
+  geom_sf(data = eez, fill = NA, color = "gray30", linewidth = 0.5) +
+  # State labels
+  geom_text(data = state_labels, aes(x = lon, y = lat, label = label),
+            size = 3, fontface = "bold", color = "gray20") +
+  # EEZ labels
+  geom_text(data = eez_labels, aes(x = lon, y = lat, label = label),
+            size = 2.5, fontface = "italic", color = "gray10",
+            nudge_y = -0.5) +
+  # Map elements
+  annotation_scale(location = "bl", width_hint = 0.3) +
+  annotation_north_arrow(location = "tr", style = north_arrow_fancy_orienteering()) +
+  # Set coordinate limits with tight bounding box
+  coord_sf(xlim = c(bbox["xmin"], bbox["xmax"]),
+           ylim = c(bbox["ymin"], bbox["ymax"]),
+           expand = FALSE) +
+  # Labels and theme
+  labs(
+    title = "Suitable Oyster Aquaculture Locations",
+    subtitle = "Temperature: 11-30°C | Depth: 0-70 meters",
+    x = "Longitude",
+    y = "Latitude"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(size = 10),
+    axis.text = element_text(size = 8)
+  )
+```
+
+## California Mussel Suitability Analysis
+
+```{r}
+#| label: mussel-analysis
+#| cache: false
+# Analyze suitable locations for California Mussel
+# Species: Mytilus californianus
+# Temperature range: 8.6-14.3°C (from SeaLifeBase)
+# Depth range: 0-30 meters
+
+mussel_results <- find_suitable_locations(
+  sst = sst_celsius,
+  depth = depth_resampled,
+  temp_min = 8.6,
+  temp_max = 14.3,
+  depth_min = 0,
+  depth_max = 30,
+  species_name = "California Mussel (Mytilus californianus)",
+  eez_boundaries = eez
+)
+
+# Display results table
+knitr::kable(
+  mussel_results$area_by_eez %>% select(-species),
+  caption = "Suitable area for California Mussel aquaculture by EEZ region",
+  col.names = c("EEZ Region", "Suitable Area (km²)"),
+  digits = 2,
+  label = "tbl-mussel-area"
+)
+```
+
+### California Mussel Suitability Map
+
+```{r}
+#| label: fig-mussel-map
+#| fig-width: 8
+#| fig-height: 10
+#| fig-cap: "Suitable locations for California Mussel aquaculture along the US West Coast"
+#| cache: true
+# Convert suitability raster to data frame
+mussel_df <- as.data.frame(mussel_results$suitability, xy = TRUE)
+colnames(mussel_df)[3] <- "suitable"
+
+# Filter to suitable locations
+mussel_suitable <- mussel_df %>% filter(suitable == 1)
+
+
+# Create map
+ggplot() +
+  # Suitable locations (using aes for legend)
+  geom_raster(data = mussel_suitable, aes(x = x, y = y, fill = "Suitable Area")) +
+  scale_fill_manual(values = c("Suitable Area" = "#31A354"),
+                    name = "Mussel Suitability",
+                    labels = c("Suitable")) +
+  # State boundaries
+  geom_sf(data = western_states, fill = "gray90", color = "black", linewidth = 0.7, alpha = 0.3) +
+  # EEZ boundaries
+  geom_sf(data = eez, fill = NA, color = "gray30", linewidth = 0.5) +
+  # State labels
+  geom_text(data = state_labels, aes(x = lon, y = lat, label = label),
+            size = 3, fontface = "bold", color = "gray20") +
+  # EEZ labels
+  geom_text(data = eez_labels, aes(x = lon, y = lat, label = label),
+            size = 2.5, fontface = "italic", color = "gray10",
+            nudge_y = -0.5) +
+  # Map elements
+  annotation_scale(location = "bl", width_hint = 0.3) +
+  annotation_north_arrow(location = "tr", style = north_arrow_fancy_orienteering()) +
+  # Set coordinate limits with tight bounding box
+  coord_sf(xlim = c(bbox["xmin"], bbox["xmax"]),
+           ylim = c(bbox["ymin"], bbox["ymax"]),
+           expand = FALSE) +
+  # Labels and theme
+  labs(
+    title = "Suitable California Mussel Aquaculture Locations",
+    subtitle = "Temperature: 8.6-14.3°C | Depth: 0-30 meters",
+    x = "Longitude",
+    y = "Latitude"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(size = 10),
+    axis.text = element_text(size = 8)
+  )
+```
+
+## Comparative Analysis
+
+```{r}
+#| label: fig-comparison
+#| fig-cap: "Comparison of suitable aquaculture area by species and EEZ region"
+# Combine results for comparison
+comparison <- bind_rows(
+  oyster_results$area_by_eez,
+  mussel_results$area_by_eez
+)
+
+# Create comparison plot with colors matching the maps
+ggplot(comparison, aes(x = region, y = suitable_area_km2, fill = species)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(
+    values = c("Oyster (Crassostrea gigas)" = "#2C7FB8",
+               "California Mussel (Mytilus californianus)" = "#31A354"),
+    name = "Species"
+  ) +
+  labs(
+    title = "Comparison of Suitable Aquaculture Area by Species and Region",
+    x = "EEZ Region",
+    y = "Suitable Area (km²)",
+    fill = "Species"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "bottom"
+  )
+```
+
+```{r}
+#| label: tbl-total-comparison
+#| tbl-cap: "Total suitable aquaculture area by species"
+
+# Calculate total suitable area for each species
+total_comparison <- data.frame(
+  Species = c("Oyster", "California Mussel"),
+  Total_Area_km2 = c(oyster_results$total_area, mussel_results$total_area)
+)
+
+knitr::kable(
+  total_comparison,
+  col.names = c("Species", "Total Suitable Area (km²)"),
+  digits = 2
+)
+```
+
+# Discussion
+
+## Key Findings
+
+[Discuss your major findings here. Consider:]
+
+- Which EEZ regions have the most suitable area for each species?
+- How do the two species compare in terms of available habitat?
+- What environmental factors appear to be most limiting?
+- Are there regions particularly well-suited for multi-species aquaculture?
+
+## Limitations
+
+This analysis has several important limitations:
+
+1. **Temporal Resolution**: We used average SST from 2008-2012, which doesn't capture seasonal variation or recent climate trends
+2. **Environmental Parameters**: We only considered temperature and depth, excluding other important factors like:
+   - Ocean currents and water circulation
+   - Nutrient availability
+   - Dissolved oxygen levels
+   - Storm frequency and wave exposure
+   - Proximity to coastline and infrastructure
+3. **Spatial Resolution**: The 5km resolution may mask small-scale habitat heterogeneity
+4. **Regulatory Constraints**: We didn't account for existing marine protected areas, shipping lanes, or other use conflicts
+
+## Management Implications
+
+[Provide 2-3 paragraphs discussing:]
+
+- How these results could inform aquaculture site selection
+- Considerations for sustainable development
+- Need for site-specific assessments before development
+- Climate change implications for future suitability
+
+# Conclusion
+
+[Summarize your key findings in 1-2 paragraphs]
+
+# References
+
+::: {#refs}
+:::
+
+# Appendix
+
+## Session Information
+
+```{r session-info}
+sessionInfo()
+```
