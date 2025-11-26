@@ -34,7 +34,7 @@ This analysis identifies optimal locations for marine aquaculture development wi
 1. **Oysters** (*Crassostrea gigas*) - A well-established aquaculture species
 2. **California Mussel** (*Mytilus californianus*) - A native Pacific coast species with high commercial and ecological value
 
-Marine aquaculture represents a sustainable approach to meeting growing seafood demand while reducing pressure on wild fish stocks [@doe2020]. Identifying suitable sites requires careful consideration of environmental parameters that affect species growth and survival.
+Marine aquaculture represents a sustainable approach to meeting growing seafood demand while reducing pressure on wild fish stocks. Identifying suitable sites requires careful consideration of environmental parameters that affect species growth and survival.
 
 # Data Sources
 
@@ -305,8 +305,8 @@ find_suitable_locations <- function(sst, depth, temp_min, temp_max,
   suitability <- temp_suitable * depth_suitable
 
   # Clip suitability to EEZ boundaries only
-  # First, rasterize EEZ boundaries to create a mask
-  eez_mask <- rasterize(eez_boundaries, suitability, field = "rgn")
+  # First, rasterize EEZ boundaries to create a mask using numeric rgn_id
+  eez_mask <- rasterize(eez_boundaries, suitability, field = "rgn_id")
 
   # Mask suitability to only areas within EEZ (removes areas outside EEZ)
   suitability <- mask(suitability, eez_mask)
@@ -332,12 +332,18 @@ find_suitable_locations <- function(sst, depth, temp_min, temp_max,
     total_area <- 0
   } else {
     # Calculate area by multiplying cell count by cell area
+    # Join with EEZ boundaries to get region names
+    eez_lookup <- eez_boundaries %>%
+      st_drop_geometry() %>%
+      select(rgn, rgn_id)
+
     area_by_eez <- region_counts %>%
       mutate(
         species = species_name,
         suitable_area_km2 = count * cell_area_km2
       ) %>%
-      select(species, region = value, suitable_area_km2) %>%
+      left_join(eez_lookup, by = c("value" = "rgn_id")) %>%
+      select(species, region = rgn, suitable_area_km2) %>%
       arrange(desc(suitable_area_km2))
 
     total_area <- sum(area_by_eez$suitable_area_km2)
@@ -422,7 +428,7 @@ eez_labels <- eez %>%
     centroid = st_centroid(st_geometry(.)),
     lon = st_coordinates(centroid)[,1],
     lat = st_coordinates(centroid)[,2],
-    label = paste0(rgn, " (", rgn_id, ")")  # Add region number in parentheses
+    label = paste0(rgn, " EEZ")  # Add EEZ suffix to region name
   ) %>%
   st_drop_geometry()
 
@@ -608,9 +614,9 @@ knitr::kable(
 
 This analysis identified substantial suitable habitat for both oyster and California Mussel aquaculture across West Coast EEZ regions. Oysters show greater overall suitable area (14,936 km²) compared to California Mussels (9,722 km²), reflecting their broader temperature tolerance (11-30°C vs 8.6-14.3°C).
 
-**Regional Distribution**: For oysters, EEZ Region 0 (Washington/Northern waters) contains the largest suitable area (4,738 km²), followed closely by Region 4 (Southern California, 4,386 km²). California Mussels show a different pattern, with Region 4 containing the most suitable habitat (4,403 km²), followed by Region 0 (2,202 km²). Oregon (Region 1) shows the least suitable area for both species (370 km² for oysters, 1,057 km² for mussels).
+**Regional Distribution**: For oysters, Central California contains the largest suitable area (4,738 km²), followed closely by Washington (4,386 km²) and Southern California (3,822 km²). California Mussels show a markedly different pattern, with Washington containing the most suitable habitat (4,403 km²), followed by Central California (2,202 km²). Northern California shows the least suitable area for oysters (370 km²), while Southern California shows the least for mussels (793 km²).
 
-**Species Comparison**: The cooler-water requirements of California Mussels result in lower overall suitability, particularly in warmer southern regions. However, Region 4 (Southern California) supports both species well, suggesting potential for multi-species aquaculture operations. Temperature appears to be the primary limiting factor for California Mussels, while oysters' broader temperature tolerance allows exploitation of warmer southern waters.
+**Species Comparison**: The contrasting regional patterns reflect fundamentally different thermal requirements between species. California Mussels thrive in cooler northern waters (Washington, Central California, Oregon), with suitability declining sharply in warmer Southern California. Oysters show more balanced distribution across regions due to their broader temperature tolerance, with strong representation in both cool (Central California, Washington) and warm (Southern California) waters. Central California emerges as particularly valuable, ranking first for oysters and second for mussels, suggesting robust potential for diversified aquaculture operations.
 
 ## Limitations
 
@@ -628,15 +634,15 @@ This analysis has several important limitations:
 
 ## Management Implications
 
-These results provide a broad-scale screening tool for identifying promising aquaculture development zones within West Coast EEZs. The concentration of suitable habitat in Regions 0 and 4 suggests these areas warrant prioritized investigation for development. However, this analysis represents only a first-pass assessment based on basic physical parameters. Site-specific surveys must evaluate additional factors including nutrient availability, water circulation patterns, proximity to infrastructure, and conflicts with existing marine uses before any development proceeds.
+These results provide a broad-scale screening tool for identifying promising aquaculture development zones within West Coast EEZs. Central California and Washington emerge as priority regions, each offering over 4,000 km² of suitable habitat for at least one species. Central California's exceptional performance for oysters (4,738 km²) combined with substantial mussel habitat (2,202 km²) positions it as the most versatile region for multi-species operations. However, this analysis represents only a first-pass assessment based on basic physical parameters. Site-specific surveys must evaluate additional factors including nutrient availability, water circulation patterns, proximity to infrastructure, and conflicts with existing marine uses before any development proceeds.
 
-Climate change poses significant long-term risks to identified suitable areas. Warming ocean temperatures may shift suitable zones northward, particularly for cool-water species like California Mussels. The 2008-2012 temperature data used here may already underestimate current conditions, given ongoing ocean warming trends. Adaptive management strategies and regular reassessment of habitat suitability will be essential for sustainable aquaculture development. Additionally, site selection must incorporate ecosystem-based management principles to minimize impacts on wild populations and marine biodiversity.
+Climate change poses significant long-term risks to identified suitable areas. Warming ocean temperatures may shift suitable zones northward, particularly threatening California Mussel habitat in Southern California, which already shows limited suitability (793 km²). The 2008-2012 temperature data used here may underestimate current conditions, given ongoing ocean warming trends. Washington's dominance for mussels (4,403 km²) may become increasingly important as southern waters warm beyond thermal tolerance limits. Adaptive management strategies and regular reassessment of habitat suitability will be essential for sustainable aquaculture development. Additionally, site selection must incorporate ecosystem-based management principles to minimize impacts on wild populations and marine biodiversity.
 
 # Conclusion
 
-This geospatial analysis successfully identified and quantified suitable marine aquaculture habitat across US West Coast EEZs for two commercially important species. I found 14,936 km² of suitable habitat for oyster aquaculture and 9,722 km² for California Mussel aquaculture, with substantial regional variation driven primarily by temperature gradients. Washington/Northern waters (Region 0) and Southern California (Region 4) emerged as the most promising areas for development, with Region 4 showing particular potential for multi-species operations.
+This geospatial analysis successfully identified and quantified suitable marine aquaculture habitat across US West Coast EEZs for two commercially important species. I found 14,936 km² of suitable habitat for oyster aquaculture and 9,722 km² for California Mussel aquaculture, with substantial regional variation driven primarily by temperature gradients. Central California and Washington emerged as the most promising regions, with Central California offering exceptional oyster habitat (4,738 km²) and Washington dominating for mussels (4,403 km²). Central California's strong performance across both species positions it as particularly valuable for diversified aquaculture operations.
 
-While this analysis provides valuable screening-level information for aquaculture planning, it should be viewed as a starting point rather than a definitive site selection tool. The methodology demonstrates how geospatial analysis can efficiently evaluate large ocean areas for aquaculture potential, but comprehensive site-specific assessments incorporating additional environmental, economic, and social factors remain essential before actual development. Future analyses should incorporate updated climate data, additional environmental parameters, and stakeholder input to refine these preliminary suitability estimates.
+While this analysis provides valuable screening-level information for aquaculture planning, it should be viewed as a starting point rather than a definitive site selection tool. The methodology demonstrates how geospatial analysis can efficiently evaluate large ocean areas for aquaculture potential, but comprehensive site-specific assessments incorporating additional environmental, economic, and social factors remain essential before actual development. The stark contrast in regional suitability patterns between species—with mussels concentrated in cooler northern waters and oysters more evenly distributed—highlights the critical importance of matching species selection to local thermal regimes. Future analyses should incorporate updated climate data, additional environmental parameters, and stakeholder input to refine these preliminary suitability estimates.
 
 # References
 
