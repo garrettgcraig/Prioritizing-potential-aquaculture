@@ -25,11 +25,11 @@ editor:
 
 # Repository Overview
 
-![Repository README Screenshot - Replace this text with your actual screenshot](README_screenshot.png)
+![Repository README Screenshot](readme_screenshot.jpg)
 
 # Introduction
 
-This analysis identifies optimal locations for marine aquaculture development within the US West Coast Exclusive Economic Zones (EEZs). We evaluate habitat suitability for two species based on sea surface temperature (SST) and depth requirements:
+This analysis identifies optimal locations for marine aquaculture development within the US West Coast Exclusive Economic Zones (EEZs). I evaluate habitat suitability for two species based on sea surface temperature (SST) and depth requirements:
 
 1. **Oysters** (*Crassostrea gigas*) - A well-established aquaculture species
 2. **California Mussel** (*Mytilus californianus*) - A native Pacific coast species with high commercial and ecological value
@@ -405,8 +405,8 @@ oyster_suitable <- oyster_df %>% filter(suitable == 1)
 # Calculate extent from suitable oyster locations
 if (nrow(oyster_suitable) > 0) {
   bbox <- c(
-    xmin = min(oyster_suitable$x) - 385000, # 150km buffer on west for labels
-    xmax = max(oyster_suitable$x) + 50000, # 100km buffer on east
+    xmin = min(oyster_suitable$x) - 385000, # 385km buffer on west for labels
+    xmax = max(oyster_suitable$x) + 50000, # 50km buffer on east
     ymin = min(oyster_suitable$y) - 90000,
     ymax = max(oyster_suitable$y) + 50000
   )
@@ -606,39 +606,37 @@ knitr::kable(
 
 ## Key Findings
 
-[Discuss your major findings here. Consider:]
+This analysis identified substantial suitable habitat for both oyster and California Mussel aquaculture across West Coast EEZ regions. Oysters show greater overall suitable area (14,936 km²) compared to California Mussels (9,722 km²), reflecting their broader temperature tolerance (11-30°C vs 8.6-14.3°C).
 
-- Which EEZ regions have the most suitable area for each species?
-- How do the two species compare in terms of available habitat?
-- What environmental factors appear to be most limiting?
-- Are there regions particularly well-suited for multi-species aquaculture?
+**Regional Distribution**: For oysters, EEZ Region 0 (Washington/Northern waters) contains the largest suitable area (4,738 km²), followed closely by Region 4 (Southern California, 4,386 km²). California Mussels show a different pattern, with Region 4 containing the most suitable habitat (4,403 km²), followed by Region 0 (2,202 km²). Oregon (Region 1) shows the least suitable area for both species (370 km² for oysters, 1,057 km² for mussels).
+
+**Species Comparison**: The cooler-water requirements of California Mussels result in lower overall suitability, particularly in warmer southern regions. However, Region 4 (Southern California) supports both species well, suggesting potential for multi-species aquaculture operations. Temperature appears to be the primary limiting factor for California Mussels, while oysters' broader temperature tolerance allows exploitation of warmer southern waters.
 
 ## Limitations
 
 This analysis has several important limitations:
 
-1. **Temporal Resolution**: We used average SST from 2008-2012, which doesn't capture seasonal variation or recent climate trends
-2. **Environmental Parameters**: We only considered temperature and depth, excluding other important factors like:
+1. **Temporal Resolution**: I used average SST from 2008-2012, which doesn't capture seasonal variation or recent climate trends
+2. **Environmental Parameters**: I only considered temperature and depth, excluding other important factors like:
    - Ocean currents and water circulation
    - Nutrient availability
    - Dissolved oxygen levels
    - Storm frequency and wave exposure
    - Proximity to coastline and infrastructure
 3. **Spatial Resolution**: The 5km resolution may mask small-scale habitat heterogeneity
-4. **Regulatory Constraints**: We didn't account for existing marine protected areas, shipping lanes, or other use conflicts
+4. **Regulatory Constraints**: I didn't account for existing marine protected areas, shipping lanes, or other use conflicts
 
 ## Management Implications
 
-[Provide 2-3 paragraphs discussing:]
+These results provide a broad-scale screening tool for identifying promising aquaculture development zones within West Coast EEZs. The concentration of suitable habitat in Regions 0 and 4 suggests these areas warrant prioritized investigation for development. However, this analysis represents only a first-pass assessment based on basic physical parameters. Site-specific surveys must evaluate additional factors including nutrient availability, water circulation patterns, proximity to infrastructure, and conflicts with existing marine uses before any development proceeds.
 
-- How these results could inform aquaculture site selection
-- Considerations for sustainable development
-- Need for site-specific assessments before development
-- Climate change implications for future suitability
+Climate change poses significant long-term risks to identified suitable areas. Warming ocean temperatures may shift suitable zones northward, particularly for cool-water species like California Mussels. The 2008-2012 temperature data used here may already underestimate current conditions, given ongoing ocean warming trends. Adaptive management strategies and regular reassessment of habitat suitability will be essential for sustainable aquaculture development. Additionally, site selection must incorporate ecosystem-based management principles to minimize impacts on wild populations and marine biodiversity.
 
 # Conclusion
 
-[Summarize your key findings in 1-2 paragraphs]
+This geospatial analysis successfully identified and quantified suitable marine aquaculture habitat across US West Coast EEZs for two commercially important species. I found 14,936 km² of suitable habitat for oyster aquaculture and 9,722 km² for California Mussel aquaculture, with substantial regional variation driven primarily by temperature gradients. Washington/Northern waters (Region 0) and Southern California (Region 4) emerged as the most promising areas for development, with Region 4 showing particular potential for multi-species operations.
+
+While this analysis provides valuable screening-level information for aquaculture planning, it should be viewed as a starting point rather than a definitive site selection tool. The methodology demonstrates how geospatial analysis can efficiently evaluate large ocean areas for aquaculture potential, but comprehensive site-specific assessments incorporating additional environmental, economic, and social factors remain essential before actual development. Future analyses should incorporate updated climate data, additional environmental parameters, and stakeholder input to refine these preliminary suitability estimates.
 
 # References
 
